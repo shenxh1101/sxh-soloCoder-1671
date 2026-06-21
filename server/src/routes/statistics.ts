@@ -223,6 +223,7 @@ router.get('/follow-up-stats', authMiddleware, adminMiddleware, async (req: Auth
     const followUpTreatments = await treatmentRepo
       .createQueryBuilder('t')
       .leftJoinAndSelect('t.doctor', 'doctor')
+      .leftJoinAndSelect('t.patient', 'patient')
       .where('t.nextFollowUpDate IS NOT NULL')
       .andWhere('t.nextFollowUpDate BETWEEN :start AND :end', { start: monthStart, end: monthEnd })
       .getMany();
@@ -241,8 +242,12 @@ router.get('/follow-up-stats', authMiddleware, adminMiddleware, async (req: Auth
       const pendingPatients = new Set<string>();
       const completedPatients = new Set<string>();
 
+      const pendingList: any[] = [];
+      const overdueList: any[] = [];
+      const completedList: any[] = [];
+
       doctorTreatments.forEach(t => {
-        if (!t.nextFollowUpDate) return;
+        if (!t.nextFollowUpDate || !t.patient) return;
         const followUpDate = dayjs(t.nextFollowUpDate);
         
         patientsWithFollowUp.add(t.patientId);
@@ -253,18 +258,31 @@ router.get('/follow-up-stats', authMiddleware, adminMiddleware, async (req: Auth
           dayjs(other.createdAt).isAfter(followUpDate.subtract(1, 'day'), 'day')
         );
 
+        const patientInfo = {
+          patientId: t.patientId,
+          patientName: t.patient.name,
+          patientPhone: t.patient.phone,
+          followUpDate: t.nextFollowUpDate,
+          treatmentType: t.treatmentType,
+          toothPosition: t.toothPosition,
+          cost: t.cost
+        };
+
         if (hasFollowUpVisit) {
           completedCount += 1;
           completedPatients.add(t.patientId);
+          completedList.push(patientInfo);
         } else if (followUpDate.isAfter(todayEnd)) {
           pendingCount += 1;
           pendingPatients.add(t.patientId);
+          pendingList.push(patientInfo);
           if (followUpDate.diff(today, 'day') <= 7) {
             upcomingCount += 1;
           }
         } else {
           overdueCount += 1;
           overduePatients.add(t.patientId);
+          overdueList.push(patientInfo);
         }
       });
 
@@ -283,7 +301,12 @@ router.get('/follow-up-stats', authMiddleware, adminMiddleware, async (req: Auth
         uniquePatients: patientsWithFollowUp.size,
         completedRate: patientsWithFollowUp.size > 0 
           ? (completedPatients.size / patientsWithFollowUp.size * 100).toFixed(1) + '%' 
-          : '0%'
+          : '0%',
+        details: {
+          pending: pendingList,
+          overdue: overdueList,
+          completed: completedList
+        }
       };
     }));
 

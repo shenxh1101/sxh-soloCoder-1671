@@ -514,8 +514,8 @@ const PatientList = () => {
             />
           )}
           
-          <Form.Item name="isActive" label="状态" valuePropName="checked">
-            <Select>
+          <Form.Item name="isActive" label="状态" rules={[{ required: true, message: '请选择状态' }]}>
+            <Select placeholder="请选择患者状态">
               <Option value={true}>活跃</Option>
               <Option value={false}>非活跃</Option>
             </Select>

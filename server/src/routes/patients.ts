@@ -98,6 +98,7 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
       allergy, 
       chiefComplaint, 
       address,
+      isActive,
       medicalRecord
     } = req.body;
 
@@ -128,7 +129,7 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
       allergy,
       chiefComplaint,
       address,
-      isActive: true
+      isActive: isActive !== undefined ? isActive : true
     });
 
     await patientRepo.save(patient);

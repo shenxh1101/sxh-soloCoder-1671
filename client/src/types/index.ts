@@ -215,6 +215,16 @@ export const REMINDER_STATUS_COLORS: Record<ReminderStatus, string> = {
   failed: '#f5222d'
 };
 
+export interface FollowUpPatientDetail {
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  followUpDate: string;
+  treatmentType: TreatmentType;
+  toothPosition: string;
+  cost: number;
+}
+
 export interface DoctorFollowUpStat {
   doctorId: string;
   doctorName: string;
@@ -229,6 +239,11 @@ export interface DoctorFollowUpStat {
   completedPatients: number;
   uniquePatients: number;
   completedRate: string;
+  details: {
+    pending: FollowUpPatientDetail[];
+    overdue: FollowUpPatientDetail[];
+    completed: FollowUpPatientDetail[];
+  };
 }
 
 export interface FollowUpStatsResponse {

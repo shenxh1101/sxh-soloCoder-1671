@@ -44,7 +44,7 @@ import {
   ReloadOutlined
 } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
-import { getPatientTimeline, getPatientDetail } from '../../services/patient';
+import { getPatientTimeline, getPatientDetail, updatePatient } from '../../services/patient';
 import { createTreatment, getTreatmentTypes } from '../../services/treatment';
 import { getDoctorSelectList } from '../../services/doctor';
 import { sendReminder, getReminderList } from '../../services/reminder';
@@ -103,6 +103,15 @@ const PatientDetail = () => {
 
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [remindersLoading, setRemindersLoading] = useState(false);
+
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editForm] = Form.useForm<Partial<Patient>>();
+  const [editLoading, setEditLoading] = useState(false);
+
+  const [followUpTreatmentModalVisible, setFollowUpTreatmentModalVisible] = useState(false);
+  const [followUpTreatmentForm] = Form.useForm<TreatmentFormData>();
+  const [followUpTreatmentLoading, setFollowUpTreatmentLoading] = useState(false);
+  const [selectedFollowUpRecord, setSelectedFollowUpRecord] = useState<FollowUpRecord | null>(null);
 
   useEffect(() => {
     if (id) {
@@ -237,6 +246,85 @@ const PatientDetail = () => {
       fetchReminders();
     } catch (error) {
       console.error('发送提醒失败:', error);
+    }
+  };
+
+  const handleOpenEditModal = () => {
+    if (!patient) return;
+    editForm.setFieldsValue({
+      name: patient.name,
+      age: Number(patient.age),
+      gender: patient.gender,
+      phone: patient.phone,
+      allergy: patient.allergy,
+      chiefComplaint: patient.chiefComplaint,
+      address: patient.address,
+      isActive: patient.isActive
+    });
+    setEditModalVisible(true);
+  };
+
+  const handleEditOk = async () => {
+    if (!id) return;
+    try {
+      const values = await editForm.validateFields();
+      setEditLoading(true);
+      
+      const submitData: Partial<Patient> = {
+        ...values,
+        age: Number(values.age)
+      };
+
+      await updatePatient(id, submitData);
+      message.success('患者信息更新成功');
+      setEditModalVisible(false);
+      editForm.resetFields();
+      await fetchAllData();
+    } catch (error) {
+      console.error('更新患者信息失败:', error);
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  const handleOpenFollowUpTreatment = (record: FollowUpRecord) => {
+    setSelectedFollowUpRecord(record);
+    followUpTreatmentForm.resetFields();
+    followUpTreatmentForm.setFieldsValue({
+      doctorId: record.treatment.doctorId || undefined
+    });
+    setFollowUpTreatmentModalVisible(true);
+  };
+
+  const handleFollowUpTreatmentOk = async () => {
+    if (!id || !selectedFollowUpRecord) return;
+    try {
+      const values = await followUpTreatmentForm.validateFields();
+      setFollowUpTreatmentLoading(true);
+      
+      const submitData: Partial<TreatmentRecord> = {
+        patientId: id,
+        doctorId: values.doctorId,
+        treatmentType: values.treatmentType,
+        toothPosition: values.toothPosition,
+        cost: values.cost,
+        description: values.description,
+        nextFollowUpDate: values.nextFollowUpDate
+          ? values.nextFollowUpDate.format('YYYY-MM-DD')
+          : undefined,
+        notes: values.notes
+      };
+
+      await createTreatment(submitData);
+      message.success('复诊治疗登记成功');
+      setFollowUpTreatmentModalVisible(false);
+      followUpTreatmentForm.resetFields();
+      setSelectedFollowUpRecord(null);
+      await fetchAllData();
+    } catch (error) {
+      console.error('登记复诊治疗失败:', error);
+    } finally {
+      setFollowUpTreatmentLoading(false);
     }
   };
 
@@ -464,19 +552,31 @@ const PatientDetail = () => {
                   )}
                 </Space>
               )}
-              <Button
-                type="link"
-                size="small"
-                style={{ padding: 0 }}
-                onClick={() => {
-                  const item = timeline.find(t => t.id === record.treatment.id);
-                  if (item) {
-                    handleTimelineClick(item);
-                  }
-                }}
-              >
-                查看治疗详情
-              </Button>
+              <Space wrap>
+                <Button
+                  type="link"
+                  size="small"
+                  style={{ padding: 0 }}
+                  onClick={() => {
+                    const item = timeline.find(t => t.id === record.treatment.id);
+                    if (item) {
+                      handleTimelineClick(item);
+                    }
+                  }}
+                >
+                  查看治疗详情
+                </Button>
+                {record.status !== 'completed' && (
+                  <Button
+                    type="primary"
+                    size="small"
+                    icon={<CheckCircleOutlined />}
+                    onClick={() => handleOpenFollowUpTreatment(record)}
+                  >
+                    完成复诊
+                  </Button>
+                )}
+              </Space>
             </Space>
           }
         />
@@ -526,6 +626,12 @@ const PatientDetail = () => {
                       onClick={fetchAllData}
                     >
                       刷新
+                    </Button>
+                    <Button
+                      icon={<EditOutlined />}
+                      onClick={handleOpenEditModal}
+                    >
+                      编辑
                     </Button>
                     <Button
                       type="primary"
@@ -828,6 +934,231 @@ const PatientDetail = () => {
             <DatePicker
               style={{ width: '100%' }}
               placeholder="请选择复诊日期"
+              minDate={dayjs()}
+            />
+          </Form.Item>
+          <Form.Item name="description" label="治疗描述">
+            <Input.TextArea rows={2} placeholder="请输入治疗描述（选填）" />
+          </Form.Item>
+          <Form.Item name="notes" label="备注">
+            <Input.TextArea rows={2} placeholder="请输入备注信息（选填）" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={
+          <Space>
+            <EditOutlined style={{ color: '#1890ff' }} />
+            <span>编辑患者信息</span>
+          </Space>
+        }
+        open={editModalVisible}
+        onOk={handleEditOk}
+        onCancel={() => setEditModalVisible(false)}
+        confirmLoading={editLoading}
+        width={700}
+        destroyOnClose
+        okText="保存"
+        cancelText="取消"
+      >
+        <Form
+          form={editForm}
+          layout="vertical"
+        >
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="name"
+                label="姓名"
+                rules={[{ required: true, message: '请输入姓名' }]}
+              >
+                <Input placeholder="请输入患者姓名" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="gender"
+                label="性别"
+                rules={[{ required: true, message: '请选择性别' }]}
+              >
+                <Select placeholder="请选择性别">
+                  <Option value="male">男</Option>
+                  <Option value="female">女</Option>
+                  <Option value="other">未知</Option>
+                </Select>
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="age"
+                label="年龄"
+                rules={[
+                  { required: true, message: '请输入年龄' },
+                  { type: 'number', min: 0, max: 150, message: '年龄必须在0-150之间' }
+                ]}
+              >
+                <InputNumber
+                  style={{ width: '100%' }}
+                  min={0}
+                  max={150}
+                  placeholder="请输入年龄"
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="phone"
+                label="联系电话"
+                rules={[
+                  { required: true, message: '请输入联系电话' },
+                  { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确' }
+                ]}
+              >
+                <Input placeholder="请输入手机号" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item
+            name="chiefComplaint"
+            label="主诉"
+          >
+            <Input.TextArea rows={2} placeholder="请输入主诉（选填）" />
+          </Form.Item>
+          <Form.Item
+            name="allergy"
+            label="过敏史"
+          >
+            <Input.TextArea rows={2} placeholder="请输入过敏史（选填，无则留空）" />
+          </Form.Item>
+          <Form.Item
+            name="address"
+            label="地址"
+          >
+            <Input.TextArea rows={2} placeholder="请输入地址（选填）" />
+          </Form.Item>
+          <Form.Item
+            name="isActive"
+            label="患者状态"
+            rules={[{ required: true, message: '请选择状态' }]}
+          >
+            <Select placeholder="请选择患者状态">
+              <Option value={true}>活跃</Option>
+              <Option value={false}>非活跃</Option>
+            </Select>
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={
+          <Space>
+            <CheckCircleOutlined style={{ color: '#52c41a' }} />
+            <span>完成复诊治疗</span>
+            {selectedFollowUpRecord && (
+              <Tag color="blue">
+                原复诊日期: {dayjs(selectedFollowUpRecord.followUpDate).format('YYYY-MM-DD')}
+              </Tag>
+            )}
+          </Space>
+        }
+        open={followUpTreatmentModalVisible}
+        onOk={handleFollowUpTreatmentOk}
+        onCancel={() => {
+          setFollowUpTreatmentModalVisible(false);
+          setSelectedFollowUpRecord(null);
+        }}
+        confirmLoading={followUpTreatmentLoading}
+        width={700}
+        destroyOnClose
+        okText="确定完成"
+        cancelText="取消"
+      >
+        <Form
+          form={followUpTreatmentForm}
+          layout="vertical"
+        >
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="doctorId"
+                label="主治医生"
+                rules={[{ required: true, message: '请选择医生' }]}
+              >
+                <Select
+                  placeholder="请选择主治医生"
+                  showSearch
+                  optionFilterProp="children"
+                >
+                  {doctors.map((doctor) => (
+                    <Option key={doctor.value} value={doctor.value}>
+                      {doctor.label}
+                      {doctor.department && ` (${doctor.department})`}
+                    </Option>
+                  ))}
+                </Select>
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="treatmentType"
+                label="治疗项目"
+                rules={[{ required: true, message: '请选择治疗项目' }]}
+              >
+                <Select placeholder="请选择治疗项目">
+                  {treatmentTypes.map((type) => (
+                    <Option key={type.value} value={type.value}>
+                      {type.label}
+                    </Option>
+                  ))}
+                </Select>
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="toothPosition"
+                label="牙位"
+                rules={[{ required: true, message: '请输入牙位' }]}
+              >
+                <Input placeholder="例如: 11, 26, 左上6" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="cost"
+                label="费用 (元)"
+                rules={[
+                  { required: true, message: '请输入费用' },
+                  { type: 'number', min: 0, message: '费用不能为负数' }
+                ]}
+              >
+                <InputNumber
+                  style={{ width: '100%' }}
+                  min={0}
+                  precision={2}
+                  placeholder="请输入费用"
+                  prefix="¥"
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item
+            name="nextFollowUpDate"
+            label={
+              <Space>
+                <CalendarOutlined />
+                <span>下次复诊日期</span>
+                <Text type="secondary">(选填，将在日期前3天自动发送提醒)</Text>
+              </Space>
+            }
+          >
+            <DatePicker
+              style={{ width: '100%' }}
+              placeholder="请选择下次复诊日期"
               minDate={dayjs()}
             />
           </Form.Item>

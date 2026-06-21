@@ -13,7 +13,7 @@ import {
   Empty,
   Space,
   Tag,
-  Tooltip
+  Tooltip,
 } from 'antd';
 import {
   DownloadOutlined,
@@ -25,12 +25,14 @@ import {
   BellOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
-  ExclamationCircleOutlined
+  ExclamationCircleOutlined,
+  RightOutlined,
+  PhoneOutlined
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   getDoctorStats,
   getTreatmentStats,
@@ -39,13 +41,14 @@ import {
   exportMonthlyReport,
 } from '../../services/statistics';
 import { useAuthStore } from '../../store/authStore';
-import { DoctorStat, TreatmentTypeStat, OverviewStats, DoctorFollowUpStat } from '../../types';
+import { DoctorStat, TreatmentTypeStat, OverviewStats, DoctorFollowUpStat, FollowUpPatientDetail, TREATMENT_TYPE_NAMES, TreatmentType } from '../../types';
 
 const { MonthPicker } = DatePicker;
 const { TabPane } = Tabs;
 
 const StatisticsPage: React.FC = () => {
   const { user } = useAuthStore();
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<Dayjs>(dayjs());
@@ -55,6 +58,7 @@ const StatisticsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState('doctors');
   const [followUpStats, setFollowUpStats] = useState<DoctorFollowUpStat[]>([]);
   const [followUpSummary, setFollowUpSummary] = useState<any>(null);
+  const [expandedRowKeys, setExpandedRowKeys] = useState<string[]>([]);
 
   const isAdmin = user?.role === 'admin';
 
@@ -246,15 +250,33 @@ const StatisticsPage: React.FC = () => {
       title: '医生姓名',
       dataIndex: 'doctorName',
       key: 'doctorName',
-      width: 120,
+      width: 160,
       fixed: 'left',
-      render: (text, record) => (
-        <Space>
-          <UserOutlined />
-          <span className="font-semibold">{text}</span>
-          {record.department && <Tag color="blue">{record.department}</Tag>}
-        </Space>
-      ),
+      render: (text, record) => {
+        const isExpanded = expandedRowKeys.includes(record.doctorId);
+        const totalDetails = record.details.pending.length + record.details.overdue.length + record.details.completed.length;
+        return (
+          <Space>
+            <Button
+              type="text"
+              size="small"
+              icon={isExpanded ? <RightOutlined rotate={90} /> : <RightOutlined />}
+              onClick={() => {
+                if (isExpanded) {
+                  setExpandedRowKeys(expandedRowKeys.filter(k => k !== record.doctorId));
+                } else {
+                  setExpandedRowKeys([...expandedRowKeys, record.doctorId]);
+                }
+              }}
+              disabled={totalDetails === 0}
+              style={{ padding: 0, width: 24, height: 24 }}
+            />
+            <UserOutlined />
+            <span className="font-semibold">{text}</span>
+            {record.department && <Tag color="blue">{record.department}</Tag>}
+          </Space>
+        );
+      },
     },
     {
       title: '复诊安排总数',
@@ -568,6 +590,159 @@ const StatisticsPage: React.FC = () => {
                 dataSource={followUpStats}
                 rowKey="doctorId"
                 scroll={{ x: 900 }}
+                expandedRowKeys={expandedRowKeys}
+                onExpandedRowsChange={(keys) => setExpandedRowKeys(keys as string[])}
+                expandable={{
+                  expandedRowRender: (record) => {
+                    const detailColumns: ColumnsType<FollowUpPatientDetail> = [
+                      {
+                        title: '患者姓名',
+                        dataIndex: 'patientName',
+                        key: 'patientName',
+                        width: 120,
+                        render: (text, record) => (
+                          <Button
+                            type="link"
+                            size="small"
+                            icon={<UserOutlined />}
+                            onClick={() => navigate(`/patients/${record.patientId}`)}
+                            style={{ padding: 0 }}
+                          >
+                            {text}
+                          </Button>
+                        ),
+                      },
+                      {
+                        title: '联系电话',
+                        dataIndex: 'patientPhone',
+                        key: 'patientPhone',
+                        width: 130,
+                        render: (text) => (
+                          <Space>
+                            <PhoneOutlined style={{ color: '#8c8c8c' }} />
+                            <span>{text}</span>
+                          </Space>
+                        ),
+                      },
+                      {
+                        title: '复诊日期',
+                        dataIndex: 'followUpDate',
+                        key: 'followUpDate',
+                        width: 120,
+                        render: (date, record) => {
+                          const d = dayjs(date);
+                          const now = dayjs();
+                          const diffDays = d.diff(now, 'day');
+                          let tag = null;
+                          if (diffDays < 0) tag = <Tag color="red">逾期 {Math.abs(diffDays)} 天</Tag>;
+                          else if (diffDays === 0) tag = <Tag color="orange">今天</Tag>;
+                          else if (diffDays <= 7) tag = <Tag color="blue">还有 {diffDays} 天</Tag>;
+                          return (
+                            <Space>
+                              <span>{d.format('YYYY-MM-DD')}</span>
+                              {tag}
+                            </Space>
+                          );
+                        },
+                        sorter: (a, b) => dayjs(a.followUpDate).valueOf() - dayjs(b.followUpDate).valueOf(),
+                        defaultSortOrder: 'ascend'
+                      },
+                      {
+                        title: '治疗项目',
+                        dataIndex: 'treatmentType',
+                        key: 'treatmentType',
+                        width: 100,
+                        render: (type: TreatmentType) => TREATMENT_TYPE_NAMES[type] || type,
+                      },
+                      {
+                        title: '牙位',
+                        dataIndex: 'toothPosition',
+                        key: 'toothPosition',
+                        width: 100,
+                      },
+                      {
+                        title: '费用',
+                        dataIndex: 'cost',
+                        key: 'cost',
+                        width: 100,
+                        render: (cost) => (
+                          <span style={{ color: '#fa8c16', fontWeight: 500 }}>¥{Number(cost).toFixed(2)}</span>
+                        ),
+                      },
+                      {
+                        title: '操作',
+                        key: 'action',
+                        width: 100,
+                        render: (_, record) => (
+                          <Button
+                            type="primary"
+                            size="small"
+                            onClick={() => navigate(`/patients/${record.patientId}`)}
+                          >
+                            查看详情
+                          </Button>
+                        ),
+                      },
+                    ];
+
+                    return (
+                      <div style={{ background: '#fafafa', padding: '16px 24px', borderRadius: 8 }}>
+                        <Tabs
+                          size="small"
+                          items={[
+                            {
+                              key: 'overdue',
+                              label: <Space><ExclamationCircleOutlined style={{ color: '#f5222d' }} /><span>已逾期 ({record.details.overdue.length})</span></Space>,
+                              children: record.details.overdue.length === 0 ? (
+                                <Empty description="暂无逾期记录" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                              ) : (
+                                <Table<FollowUpPatientDetail>
+                                  columns={detailColumns}
+                                  dataSource={record.details.overdue}
+                                  rowKey="patientId"
+                                  size="small"
+                                  pagination={false}
+                                />
+                              )
+                            },
+                            {
+                              key: 'pending',
+                              label: <Space><ClockCircleOutlined style={{ color: '#1890ff' }} /><span>待复诊 ({record.details.pending.length})</span></Space>,
+                              children: record.details.pending.length === 0 ? (
+                                <Empty description="暂无待复诊记录" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                              ) : (
+                                <Table<FollowUpPatientDetail>
+                                  columns={detailColumns}
+                                  dataSource={record.details.pending}
+                                  rowKey="patientId"
+                                  size="small"
+                                  pagination={false}
+                                />
+                              )
+                            },
+                            {
+                              key: 'completed',
+                              label: <Space><CheckCircleOutlined style={{ color: '#52c41a' }} /><span>已完成 ({record.details.completed.length})</span></Space>,
+                              children: record.details.completed.length === 0 ? (
+                                <Empty description="暂无已完成记录" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                              ) : (
+                                <Table<FollowUpPatientDetail>
+                                  columns={detailColumns}
+                                  dataSource={record.details.completed}
+                                  rowKey="patientId"
+                                  size="small"
+                                  pagination={false}
+                                />
+                              )
+                            }
+                          ]}
+                        />
+                      </div>
+                    );
+                  },
+                  expandIcon: () => null,
+                  showExpandColumn: false,
+                }}
                 pagination={{
                   pageSize: 10,
                   showSizeChanger: true,
