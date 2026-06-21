@@ -238,32 +238,38 @@ const PatientDetail = () => {
             style={{ marginBottom: 16 }}
           >
             <Descriptions column={4} bordered>
-              <Descriptions.Item label={<Space><UserOutlined /> 性别</Space>}>
+              <Descriptions.Item label="姓名">
+                <Text strong style={{ fontSize: 16 }}>{patient.name}</Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="性别">
                 {GENDER_NAMES[patient.gender] || patient.gender}
               </Descriptions.Item>
-              <Descriptions.Item label={<Space><InfoCircleOutlined /> 年龄</Space>}>
+              <Descriptions.Item label="年龄">
                 {patient.age} 岁
               </Descriptions.Item>
-              <Descriptions.Item label={<Space><PhoneOutlined /> 电话</Space>}>
+              <Descriptions.Item label="状态">
+                <Tag color={patient.isActive ? 'green' : 'default'}>
+                  {patient.isActive ? '活跃' : '非活跃'}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="电话">
                 {patient.phone}
               </Descriptions.Item>
-              <Descriptions.Item label={<Space><HomeOutlined /> 地址</Space>}>
-                {patient.address || '-'}
+              <Descriptions.Item label="地址" span={3}>
+                {patient.address || <Text type="secondary">暂无</Text>}
               </Descriptions.Item>
-              <Descriptions.Item label={<Space><AlertOutlined /> 过敏史</Space>} span={2}>
-                {patient.allergy || (
-                  <Text type="secondary">无</Text>
-                )}
+              <Descriptions.Item label="过敏史" span={2}>
+                {patient.allergy || <Text type="secondary">无</Text>}
               </Descriptions.Item>
-              <Descriptions.Item label={<Space><InfoCircleOutlined /> 主诉</Space>} span={2}>
+              <Descriptions.Item label="主诉" span={2}>
                 {patient.chiefComplaint || '-'}
               </Descriptions.Item>
               <Descriptions.Item label="创建时间" span={2}>
-                {dayjs(patient.createdAt).format('YYYY-MM-DD HH:mm')}
+                {dayjs(patient.createdAt).format('YYYY-MM-DD HH:mm:ss')}
               </Descriptions.Item>
               <Descriptions.Item label="最后就诊时间" span={2}>
                 {patient.lastVisitDate
-                  ? dayjs(patient.lastVisitDate).format('YYYY-MM-DD HH:mm')
+                  ? dayjs(patient.lastVisitDate).format('YYYY-MM-DD HH:mm:ss')
                   : <Text type="secondary">暂无</Text>}
               </Descriptions.Item>
             </Descriptions>

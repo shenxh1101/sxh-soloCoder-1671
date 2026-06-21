@@ -4,7 +4,8 @@ import MainLayout from './components/Layout/MainLayout';
 import ProtectedRoute from './components/Auth/ProtectedRoute';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
-import Patients from './pages/Patients';
+import PatientList from './pages/Patients';
+import PatientDetail from './pages/Patients/Detail';
 import Treatments from './pages/Treatments';
 import Reminders from './pages/Reminders';
 import Statistics from './pages/Statistics';
@@ -22,7 +23,8 @@ const App: React.FC = () => {
         </ProtectedRoute>
       }>
         <Route index element={<Dashboard />} />
-        <Route path="patients" element={<Patients />} />
+        <Route path="patients" element={<PatientList />} />
+        <Route path="patients/:id" element={<PatientDetail />} />
         <Route path="treatments" element={<Treatments />} />
         <Route path="reminders" element={<Reminders />} />
         <Route path="profile" element={<Profile />} />

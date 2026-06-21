@@ -16,7 +16,8 @@ import {
   Card,
   Row,
   Col,
-  Collapse
+  Collapse,
+  InputNumber
 } from 'antd';
 import {
   PlusOutlined,
@@ -417,7 +418,12 @@ const PatientList = () => {
                   { type: 'number', min: 0, max: 150, message: '请输入有效年龄' }
                 ]}
               >
-                <Input type="number" placeholder="请输入年龄" />
+                <InputNumber
+                  style={{ width: '100%' }}
+                  min={0}
+                  max={150}
+                  placeholder="请输入年龄"
+                />
               </Form.Item>
             </Col>
           </Row>

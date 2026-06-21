@@ -46,6 +46,14 @@ const MainLayout: React.FC = () => {
     item => !item.requiredRole || user?.role === item.requiredRole
   );
 
+  const getSelectedKey = () => {
+    const pathname = location.pathname;
+    if (pathname.startsWith('/patients/')) {
+      return '/patients';
+    }
+    return pathname;
+  };
+
   const handleMenuClick: MenuProps['onClick'] = ({ key }) => {
     navigate(key);
   };
@@ -104,7 +112,7 @@ const MainLayout: React.FC = () => {
         <Menu
           theme="dark"
           mode="inline"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[getSelectedKey()]}
           items={filteredMenuItems.map(item => ({
             key: item.key,
             icon: item.icon,
