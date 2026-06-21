@@ -15,7 +15,8 @@ import {
   Typography,
   Card,
   Row,
-  Col
+  Col,
+  Collapse
 } from 'antd';
 import {
   PlusOutlined,
@@ -24,7 +25,8 @@ import {
   EyeOutlined,
   MedicineBoxOutlined,
   SearchOutlined,
-  ReloadOutlined
+  ReloadOutlined,
+  FileTextOutlined
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -50,6 +52,12 @@ interface PatientFormData {
   chiefComplaint: string;
   address?: string;
   isActive: boolean;
+  medicalRecord?: {
+    diagnosis?: string;
+    examination?: string;
+    treatmentPlan?: string;
+    notes?: string;
+  };
 }
 
 const PatientList = () => {
@@ -115,7 +123,7 @@ const PatientList = () => {
   const handleAdd = () => {
     setEditingPatient(null);
     form.resetFields();
-    form.setFieldsValue({ isActive: true, gender: 'male' });
+    form.setFieldsValue({ isActive: true, gender: 'male', medicalRecord: {} });
     setModalVisible(true);
   };
 
@@ -147,14 +155,19 @@ const PatientList = () => {
   const handleModalOk = async () => {
     try {
       const values = await form.validateFields();
+      const submitData = {
+        ...values,
+        age: Number(values.age)
+      };
       if (editingPatient) {
-        await updatePatient(editingPatient.id, values);
+        const { medicalRecord, ...updateData } = submitData;
+        await updatePatient(editingPatient.id, updateData);
         message.success('更新成功');
         setModalVisible(false);
         fetchData();
       } else {
-        await createPatient(values);
-        message.success('创建成功');
+        const result = await createPatient(submitData);
+        message.success(result?.medicalRecords?.length ? '患者及初诊病历创建成功' : '创建成功');
         setModalVisible(false);
         fetchData();
       }
@@ -448,6 +461,53 @@ const PatientList = () => {
           <Form.Item name="address" label="地址">
             <Input.TextArea rows={2} placeholder="请输入地址（选填）" />
           </Form.Item>
+          
+          {!editingPatient && (
+            <Collapse
+              ghost
+              style={{ marginBottom: 16 }}
+              items={[
+                {
+                  key: '1',
+                  label: (
+                    <Space>
+                      <FileTextOutlined style={{ color: '#1890ff' }} />
+                      <span>初诊病历（选填）</span>
+                    </Space>
+                  ),
+                  children: (
+                    <div style={{ padding: '0 8px' }}>
+                      <Form.Item
+                        name={['medicalRecord', 'diagnosis']}
+                        label="诊断"
+                      >
+                        <Input.TextArea rows={2} placeholder="请输入诊断结果" />
+                      </Form.Item>
+                      <Form.Item
+                        name={['medicalRecord', 'examination']}
+                        label="检查情况"
+                      >
+                        <Input.TextArea rows={2} placeholder="请输入口腔检查情况" />
+                      </Form.Item>
+                      <Form.Item
+                        name={['medicalRecord', 'treatmentPlan']}
+                        label="治疗计划"
+                      >
+                        <Input.TextArea rows={2} placeholder="请输入治疗计划" />
+                      </Form.Item>
+                      <Form.Item
+                        name={['medicalRecord', 'notes']}
+                        label="备注"
+                      >
+                        <Input.TextArea rows={2} placeholder="请输入其他备注信息" />
+                      </Form.Item>
+                    </div>
+                  )
+                }
+              ]}
+            />
+          )}
+          
           <Form.Item name="isActive" label="状态" valuePropName="checked">
             <Select>
               <Option value={true}>活跃</Option>

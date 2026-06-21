@@ -3,6 +3,7 @@ import dayjs from 'dayjs';
 import { AppDataSource } from '../config/dataSource';
 import { TreatmentRecord } from '../entities/TreatmentRecord';
 import { Patient } from '../entities/Patient';
+import { Doctor } from '../entities/Doctor';
 import { Reminder, ReminderStatus } from '../entities/Reminder';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { successResponse, errorResponse, notFoundResponse } from '../utils/response';
@@ -97,6 +98,7 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
   try {
     const {
       patientId,
+      doctorId,
       medicalRecordId,
       treatmentType,
       toothPosition,
@@ -106,7 +108,7 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
       notes
     } = req.body;
 
-    if (!patientId || !treatmentType || !toothPosition || cost === undefined) {
+    if (!patientId || !doctorId || !treatmentType || !toothPosition || cost === undefined) {
       return errorResponse(res, '请填写必填字段');
     }
 
@@ -120,10 +122,16 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
       return notFoundResponse(res, '患者不存在');
     }
 
+    const doctorRepo = AppDataSource.getRepository(Doctor);
+    const doctor = await doctorRepo.findOne({ where: { id: doctorId } });
+    if (!doctor) {
+      return notFoundResponse(res, '医生不存在');
+    }
+
     const treatmentRepo = AppDataSource.getRepository(TreatmentRecord);
     const treatment = treatmentRepo.create({
       patientId,
-      doctorId: req.user!.id,
+      doctorId,
       medicalRecordId,
       treatmentType,
       toothPosition,
@@ -169,6 +177,7 @@ router.put('/:id', authMiddleware, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
     const {
+      doctorId,
       treatmentType,
       toothPosition,
       cost,
@@ -188,10 +197,19 @@ router.put('/:id', authMiddleware, async (req: AuthRequest, res) => {
       return errorResponse(res, '费用不能为负数');
     }
 
+    if (doctorId) {
+      const doctorRepo = AppDataSource.getRepository(Doctor);
+      const doctor = await doctorRepo.findOne({ where: { id: doctorId } });
+      if (!doctor) {
+        return notFoundResponse(res, '医生不存在');
+      }
+    }
+
     const oldFollowUpDate = treatment.nextFollowUpDate;
     const newFollowUpDate = nextFollowUpDate ? new Date(nextFollowUpDate) : null;
 
     Object.assign(treatment, {
+      doctorId: doctorId || treatment.doctorId,
       treatmentType,
       toothPosition,
       cost: cost !== undefined ? Number(cost) : treatment.cost,

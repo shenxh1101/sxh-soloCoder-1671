@@ -90,7 +90,16 @@ router.get('/:id', authMiddleware, async (req, res) => {
 
 router.post('/', authMiddleware, async (req: AuthRequest, res) => {
   try {
-    const { name, age, gender, phone, allergy, chiefComplaint, address } = req.body;
+    const { 
+      name, 
+      age, 
+      gender, 
+      phone, 
+      allergy, 
+      chiefComplaint, 
+      address,
+      medicalRecord
+    } = req.body;
 
     if (!name || !age || !phone || !chiefComplaint) {
       return errorResponse(res, '请填写必填字段');
@@ -113,7 +122,7 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
 
     const patient = patientRepo.create({
       name,
-      age,
+      age: Number(age),
       gender,
       phone,
       allergy,
@@ -123,6 +132,29 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
     });
 
     await patientRepo.save(patient);
+
+    if (medicalRecord && (medicalRecord.diagnosis || medicalRecord.examination || medicalRecord.treatmentPlan)) {
+      const recordRepo = AppDataSource.getRepository(MedicalRecord);
+      const record = recordRepo.create({
+        patientId: patient.id,
+        doctorId: req.user!.id,
+        diagnosis: medicalRecord.diagnosis || '',
+        examination: medicalRecord.examination || '',
+        treatmentPlan: medicalRecord.treatmentPlan || '',
+        notes: medicalRecord.notes || ''
+      });
+      await recordRepo.save(record);
+
+      patient.lastVisitDate = new Date();
+      await patientRepo.save(patient);
+
+      const savedPatient = await patientRepo.findOne({
+        where: { id: patient.id },
+        relations: ['medicalRecords']
+      });
+
+      return successResponse(res, savedPatient, '患者及初诊病历创建成功');
+    }
 
     return successResponse(res, patient, '患者创建成功');
   } catch (error) {

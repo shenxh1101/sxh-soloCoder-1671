@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Between } from 'typeorm';
 import dayjs from 'dayjs';
 import { AppDataSource } from '../config/dataSource';
 import { TreatmentRecord } from '../entities/TreatmentRecord';
@@ -47,13 +48,13 @@ router.get('/overview', authMiddleware, async (req: AuthRequest, res) => {
     const sentReminders = await reminderRepo.count({
       where: {
         status: ReminderStatus.SENT,
-        sentDate: startDate
+        sentDate: Between(startDate, endDate)
       }
     });
 
     const totalReminders = await reminderRepo.count({
       where: {
-        createdAt: startDate
+        createdAt: Between(startDate, endDate)
       }
     });
 
@@ -100,7 +101,7 @@ router.get('/doctors', authMiddleware, adminMiddleware, async (req: AuthRequest,
       const treatments = await treatmentRepo.find({
         where: {
           doctorId: doctor.id,
-          createdAt: startDate
+          createdAt: Between(startDate, endDate)
         },
         relations: ['patient']
       });

@@ -29,6 +29,7 @@ export interface Patient {
   isActive: boolean;
   createdAt: string;
   lastVisitDate?: string;
+  medicalRecords?: MedicalRecord[];
 }
 
 export interface Doctor {
