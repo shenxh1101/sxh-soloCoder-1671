@@ -1,0 +1,430 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Table,
+  Button,
+  DatePicker,
+  Tabs,
+  Card,
+  Statistic,
+  Row,
+  Col,
+  message,
+  Spin,
+  Empty,
+  Space,
+  Tag,
+} from 'antd';
+import {
+  DownloadOutlined,
+  ReloadOutlined,
+  UserOutlined,
+  FileTextOutlined,
+  DollarOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
+import type { ColumnsType } from 'antd/es/table';
+import dayjs from 'dayjs';
+import type { Dayjs } from 'dayjs';
+import { Navigate } from 'react-router-dom';
+import {
+  getDoctorStats,
+  getTreatmentStats,
+  getOverviewStats,
+  exportMonthlyReport,
+} from '../../services/statistics';
+import { useAuthStore } from '../../store/authStore';
+import { DoctorStat, TreatmentTypeStat, OverviewStats } from '../../types';
+
+const { MonthPicker } = DatePicker;
+const { TabPane } = Tabs;
+
+const StatisticsPage: React.FC = () => {
+  const { user } = useAuthStore();
+  const [loading, setLoading] = useState(false);
+  const [exportLoading, setExportLoading] = useState(false);
+  const [selectedMonth, setSelectedMonth] = useState<Dayjs>(dayjs());
+  const [doctorStats, setDoctorStats] = useState<DoctorStat[]>([]);
+  const [treatmentStats, setTreatmentStats] = useState<TreatmentTypeStat[]>([]);
+  const [overviewStats, setOverviewStats] = useState<OverviewStats | null>(null);
+  const [activeTab, setActiveTab] = useState('doctors');
+
+  const isAdmin = user?.role === 'admin';
+
+  if (!isAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  const fetchAllData = async (month: string) => {
+    setLoading(true);
+    try {
+      const [overviewRes, doctorRes, treatmentRes] = await Promise.all([
+        getOverviewStats(month),
+        getDoctorStats(month),
+        getTreatmentStats(month),
+      ]);
+      setOverviewStats(overviewRes);
+      setDoctorStats(doctorRes.doctors);
+      setTreatmentStats(treatmentRes.treatmentTypes);
+    } catch (error) {
+      console.error('获取统计数据失败:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const monthStr = selectedMonth.format('YYYY-MM');
+    fetchAllData(monthStr);
+  }, [selectedMonth]);
+
+  const handleMonthChange = (date: Dayjs | null) => {
+    if (date) {
+      setSelectedMonth(date);
+    }
+  };
+
+  const handleExport = async () => {
+    setExportLoading(true);
+    try {
+      const monthStr = selectedMonth.format('YYYY-MM');
+      exportMonthlyReport(monthStr);
+      message.success('报表导出成功');
+    } catch (error) {
+      console.error('导出报表失败:', error);
+    } finally {
+      setExportLoading(false);
+    }
+  };
+
+  const handleRefresh = () => {
+    const monthStr = selectedMonth.format('YYYY-MM');
+    fetchAllData(monthStr);
+  };
+
+  const doctorColumns: ColumnsType<DoctorStat> = [
+    {
+      title: '医生姓名',
+      dataIndex: 'doctorName',
+      key: 'doctorName',
+      width: 120,
+      render: (text, record) => (
+        <Space>
+          <UserOutlined />
+          {text}
+          {record.department && <Tag color="blue">{record.department}</Tag>}
+        </Space>
+      ),
+    },
+    {
+      title: '治疗次数',
+      dataIndex: 'totalTreatments',
+      key: 'totalTreatments',
+      width: 100,
+      sorter: (a, b) => a.totalTreatments - b.totalTreatments,
+      render: (count: number) => <span className="font-semibold">{count}</span>,
+    },
+    {
+      title: '接诊人数',
+      dataIndex: 'uniquePatients',
+      key: 'uniquePatients',
+      width: 100,
+      sorter: (a, b) => a.uniquePatients - b.uniquePatients,
+      render: (count: number) => <span className="font-semibold">{count}</span>,
+    },
+    {
+      title: '总收入',
+      dataIndex: 'totalRevenue',
+      key: 'totalRevenue',
+      width: 120,
+      sorter: (a, b) => a.totalRevenue - b.totalRevenue,
+      render: (value: number) => (
+        <span className="text-green-600 font-semibold">¥{value.toFixed(2)}</span>
+      ),
+    },
+    {
+      title: '客单价',
+      dataIndex: 'avgRevenuePerPatient',
+      key: 'avgRevenuePerPatient',
+      width: 120,
+      sorter: (a, b) => a.avgRevenuePerPatient - b.avgRevenuePerPatient,
+      render: (value: number) => (
+        <span className="text-blue-600 font-semibold">¥{value.toFixed(2)}</span>
+      ),
+    },
+    {
+      title: '复诊率',
+      dataIndex: 'revisitRate',
+      key: 'revisitRate',
+      width: 100,
+      render: (rate: string) => <Tag color="orange">{rate}</Tag>,
+    },
+    {
+      title: '治疗类型分布',
+      dataIndex: 'treatmentTypeBreakdown',
+      key: 'treatmentTypeBreakdown',
+      render: (breakdown: { type: string; name: string; count: number }[]) => (
+        <Space wrap size={[4, 4]}>
+          {breakdown.map((item) => (
+            <Tag key={item.type} color="geekblue">
+              {item.name}: {item.count}次
+            </Tag>
+          ))}
+        </Space>
+      ),
+    },
+  ];
+
+  const treatmentColumns: ColumnsType<TreatmentTypeStat> = [
+    {
+      title: '治疗项目',
+      dataIndex: 'name',
+      key: 'name',
+      width: 150,
+      render: (text: string) => <span className="font-semibold">{text}</span>,
+    },
+    {
+      title: '治疗频次',
+      dataIndex: 'count',
+      key: 'count',
+      width: 100,
+      sorter: (a, b) => a.count - b.count,
+      render: (count: number) => <span>{count} 次</span>,
+    },
+    {
+      title: '频次占比',
+      dataIndex: 'countPercentage',
+      key: 'countPercentage',
+      width: 100,
+      render: (percent: string) => <Tag color="blue">{percent}</Tag>,
+    },
+    {
+      title: '项目收入',
+      dataIndex: 'revenue',
+      key: 'revenue',
+      width: 120,
+      sorter: (a, b) => a.revenue - b.revenue,
+      render: (value: number) => (
+        <span className="text-green-600 font-semibold">¥{value.toFixed(2)}</span>
+      ),
+    },
+    {
+      title: '收入占比',
+      dataIndex: 'revenuePercentage',
+      key: 'revenuePercentage',
+      width: 100,
+      render: (percent: string) => <Tag color="green">{percent}</Tag>,
+    },
+    {
+      title: '医生分布',
+      dataIndex: 'doctorBreakdown',
+      key: 'doctorBreakdown',
+      render: (breakdown: { doctor: string; count: number }[]) => (
+        <Space wrap size={[4, 4]}>
+          {breakdown.map((item, index) => (
+            <Tag key={index} color="purple">
+              {item.doctor}: {item.count}次
+            </Tag>
+          ))}
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <div className="p-6">
+      <div className="mb-6 flex justify-between items-center">
+        <h1 className="text-2xl font-bold text-gray-800">统计报表</h1>
+        <Space>
+          <MonthPicker
+            value={selectedMonth}
+            onChange={handleMonthChange}
+            format="YYYY年MM月"
+            style={{ width: 180 }}
+          />
+          <Button icon={<ReloadOutlined />} onClick={handleRefresh} loading={loading}>
+            刷新
+          </Button>
+        </Space>
+      </div>
+
+      {overviewStats && (
+        <Row gutter={[16, 16]} className="mb-6">
+          <Col xs={12} sm={12} md={6}>
+            <Card>
+              <Statistic
+                title="总诊疗人次"
+                value={overviewStats.totalTreatments}
+                prefix={<FileTextOutlined className="text-blue-500" />}
+                valueStyle={{ color: '#1890ff' }}
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={12} md={6}>
+            <Card>
+              <Statistic
+                title="接诊人数"
+                value={overviewStats.uniquePatients}
+                prefix={<TeamOutlined className="text-purple-500" />}
+                valueStyle={{ color: '#722ed1' }}
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={12} md={6}>
+            <Card>
+              <Statistic
+                title="总收入"
+                value={overviewStats.totalRevenue}
+                precision={2}
+                prefix={<DollarOutlined className="text-green-500" />}
+                valueStyle={{ color: '#52c41a' }}
+                suffix="元"
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={12} md={6}>
+            <Card>
+              <Statistic
+                title="客单价"
+                value={overviewStats.avgRevenuePerPatient}
+                precision={2}
+                prefix={<DollarOutlined className="text-orange-500" />}
+                valueStyle={{ color: '#fa8c16' }}
+                suffix="元"
+              />
+            </Card>
+          </Col>
+        </Row>
+      )}
+
+      <div className="bg-white rounded-lg shadow-sm">
+        <Tabs activeKey={activeTab} onChange={setActiveTab} type="card">
+          <TabPane tab="医生业绩" key="doctors">
+            <Spin spinning={loading}>
+              <Table<DoctorStat>
+                columns={doctorColumns}
+                dataSource={doctorStats}
+                rowKey="doctorId"
+                pagination={{
+                  pageSize: 10,
+                  showSizeChanger: true,
+                  showQuickJumper: true,
+                  showTotal: (total) => `共 ${total} 条记录`,
+                }}
+                locale={{
+                  emptyText: loading ? undefined : <Empty description="暂无医生业绩数据" />,
+                }}
+                summary={(pageData) => {
+                  let totalTreatments = 0;
+                  let totalRevenue = 0;
+                  let totalPatients = 0;
+                  pageData.forEach((data) => {
+                    totalTreatments += data.totalTreatments;
+                    totalRevenue += data.totalRevenue;
+                    totalPatients += data.uniquePatients;
+                  });
+                  const avgRev = totalPatients > 0 ? totalRevenue / totalPatients : 0;
+                  return (
+                    <Table.Summary fixed>
+                      <Table.Summary.Row>
+                        <Table.Summary.Cell index={0}>本页合计</Table.Summary.Cell>
+                        <Table.Summary.Cell index={1}>
+                          <span className="font-bold">{totalTreatments}</span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={2}>
+                          <span className="font-bold">{totalPatients}</span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={3}>
+                          <span className="font-bold text-green-600">
+                            ¥{totalRevenue.toFixed(2)}
+                          </span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={4}>
+                          <span className="font-bold text-blue-600">¥{avgRev.toFixed(2)}</span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={5} colSpan={2}></Table.Summary.Cell>
+                      </Table.Summary.Row>
+                    </Table.Summary>
+                  );
+                }}
+              />
+            </Spin>
+          </TabPane>
+
+          <TabPane tab="项目统计" key="treatments">
+            <Spin spinning={loading}>
+              <Table<TreatmentTypeStat>
+                columns={treatmentColumns}
+                dataSource={treatmentStats}
+                rowKey="type"
+                pagination={{
+                  pageSize: 10,
+                  showSizeChanger: true,
+                  showQuickJumper: true,
+                  showTotal: (total) => `共 ${total} 条记录`,
+                }}
+                locale={{
+                  emptyText: loading ? undefined : <Empty description="暂无项目统计数据" />,
+                }}
+                summary={(pageData) => {
+                  let totalCount = 0;
+                  let totalRevenue = 0;
+                  pageData.forEach((data) => {
+                    totalCount += data.count;
+                    totalRevenue += data.revenue;
+                  });
+                  return (
+                    <Table.Summary fixed>
+                      <Table.Summary.Row>
+                        <Table.Summary.Cell index={0}>本页合计</Table.Summary.Cell>
+                        <Table.Summary.Cell index={1}>
+                          <span className="font-bold">{totalCount} 次</span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={2}></Table.Summary.Cell>
+                        <Table.Summary.Cell index={3}>
+                          <span className="font-bold text-green-600">
+                            ¥{totalRevenue.toFixed(2)}
+                          </span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={4} colSpan={2}></Table.Summary.Cell>
+                      </Table.Summary.Row>
+                    </Table.Summary>
+                  );
+                }}
+              />
+            </Spin>
+          </TabPane>
+
+          <TabPane tab="导出报表" key="export">
+            <div className="p-8 text-center">
+              <div className="mb-6">
+                <DownloadOutlined style={{ fontSize: 64, color: '#1890ff' }} />
+              </div>
+              <h3 className="text-xl font-semibold mb-2">导出月度报表</h3>
+              <p className="text-gray-500 mb-6">
+                将导出 {selectedMonth.format('YYYY年MM月')} 的完整经营报表，包含：
+              </p>
+              <div className="max-w-md mx-auto mb-6 text-left">
+                <div className="bg-gray-50 rounded-lg p-4">
+                  <p className="mb-2">📊 <strong>医生业绩统计</strong> - 各医生治疗次数、接诊人数、收入等</p>
+                  <p className="mb-2">📈 <strong>治疗项目统计</strong> - 各项目频次、占比、收入等</p>
+                  <p>📋 <strong>治疗明细</strong> - 本月所有治疗记录详情</p>
+                </div>
+              </div>
+              <Button
+                type="primary"
+                size="large"
+                icon={<DownloadOutlined />}
+                onClick={handleExport}
+                loading={exportLoading}
+              >
+                导出 Excel 报表
+              </Button>
+            </div>
+          </TabPane>
+        </Tabs>
+      </div>
+    </div>
+  );
+};
+
+export default StatisticsPage;
