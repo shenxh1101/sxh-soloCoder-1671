@@ -206,6 +206,104 @@ router.get('/treatments', authMiddleware, async (req: AuthRequest, res) => {
   }
 });
 
+router.get('/follow-up-stats', authMiddleware, adminMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const { month = dayjs().format('YYYY-MM') } = req.query;
+
+    const monthStart = dayjs(month as string).startOf('month').toDate();
+    const monthEnd = dayjs(month as string).endOf('month').toDate();
+    const today = dayjs().startOf('day').toDate();
+    const todayEnd = dayjs().endOf('day').toDate();
+
+    const doctorRepo = AppDataSource.getRepository(Doctor);
+    const treatmentRepo = AppDataSource.getRepository(TreatmentRecord);
+
+    const doctors = await doctorRepo.find();
+
+    const followUpTreatments = await treatmentRepo
+      .createQueryBuilder('t')
+      .leftJoinAndSelect('t.doctor', 'doctor')
+      .where('t.nextFollowUpDate IS NOT NULL')
+      .andWhere('t.nextFollowUpDate BETWEEN :start AND :end', { start: monthStart, end: monthEnd })
+      .getMany();
+
+    const allTreatments = await treatmentRepo.find();
+
+    const stats = await Promise.all(doctors.map(async doctor => {
+      const doctorTreatments = followUpTreatments.filter(t => t.doctorId === doctor.id);
+      
+      let pendingCount = 0;
+      let upcomingCount = 0;
+      let overdueCount = 0;
+      let completedCount = 0;
+      const patientsWithFollowUp = new Set<string>();
+      const overduePatients = new Set<string>();
+      const pendingPatients = new Set<string>();
+      const completedPatients = new Set<string>();
+
+      doctorTreatments.forEach(t => {
+        if (!t.nextFollowUpDate) return;
+        const followUpDate = dayjs(t.nextFollowUpDate);
+        
+        patientsWithFollowUp.add(t.patientId);
+
+        const hasFollowUpVisit = allTreatments.some(other => 
+          other.patientId === t.patientId &&
+          other.id !== t.id &&
+          dayjs(other.createdAt).isAfter(followUpDate.subtract(1, 'day'), 'day')
+        );
+
+        if (hasFollowUpVisit) {
+          completedCount += 1;
+          completedPatients.add(t.patientId);
+        } else if (followUpDate.isAfter(todayEnd)) {
+          pendingCount += 1;
+          pendingPatients.add(t.patientId);
+          if (followUpDate.diff(today, 'day') <= 7) {
+            upcomingCount += 1;
+          }
+        } else {
+          overdueCount += 1;
+          overduePatients.add(t.patientId);
+        }
+      });
+
+      return {
+        doctorId: doctor.id,
+        doctorName: doctor.name,
+        department: doctor.department,
+        totalFollowUps: doctorTreatments.length,
+        pendingCount,
+        pendingPatients: pendingPatients.size,
+        upcomingCount,
+        overdueCount,
+        overduePatients: overduePatients.size,
+        completedCount,
+        completedPatients: completedPatients.size,
+        uniquePatients: patientsWithFollowUp.size,
+        completedRate: patientsWithFollowUp.size > 0 
+          ? (completedPatients.size / patientsWithFollowUp.size * 100).toFixed(1) + '%' 
+          : '0%'
+      };
+    }));
+
+    return successResponse(res, {
+      month: month as string,
+      stats,
+      summary: {
+        totalFollowUps: stats.reduce((sum, s) => sum + s.totalFollowUps, 0),
+        totalPending: stats.reduce((sum, s) => sum + s.pendingCount, 0),
+        totalUpcoming: stats.reduce((sum, s) => sum + s.upcomingCount, 0),
+        totalOverdue: stats.reduce((sum, s) => sum + s.overdueCount, 0),
+        totalCompleted: stats.reduce((sum, s) => sum + s.completedCount, 0),
+        totalUniquePatients: stats.reduce((sum, s) => sum + s.uniquePatients, 0)
+      }
+    });
+  } catch (error) {
+    return errorResponse(res, '查询失败: ' + (error as Error).message);
+  }
+});
+
 router.get('/export/monthly', authMiddleware, adminMiddleware, async (req: AuthRequest, res) => {
   try {
     const { month = dayjs().format('YYYY-MM') } = req.query;

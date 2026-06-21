@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Card,
@@ -11,9 +11,19 @@ import {
   Typography,
   Row,
   Col,
-  Divider,
   Spin,
-  Empty
+  Empty,
+  Form,
+  Select,
+  Input,
+  InputNumber,
+  DatePicker,
+  message,
+  Tabs,
+  List,
+  Popconfirm,
+  Table,
+  Tooltip
 } from 'antd';
 import {
   ArrowLeftOutlined,
@@ -24,20 +34,57 @@ import {
   PhoneOutlined,
   HomeOutlined,
   AlertOutlined,
-  InfoCircleOutlined
+  InfoCircleOutlined,
+  CalendarOutlined,
+  BellOutlined,
+  ExclamationCircleOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  PlusOutlined,
+  ReloadOutlined
 } from '@ant-design/icons';
-import dayjs from 'dayjs';
-import { getPatientTimeline } from '../../services/patient';
+import dayjs, { Dayjs } from 'dayjs';
+import { getPatientTimeline, getPatientDetail } from '../../services/patient';
+import { createTreatment, getTreatmentTypes } from '../../services/treatment';
+import { getDoctorSelectList } from '../../services/doctor';
+import { sendReminder, getReminderList } from '../../services/reminder';
 import {
   Patient,
   TimelineItem,
   MedicalRecord,
   TreatmentRecord,
   GENDER_NAMES,
-  TREATMENT_TYPE_NAMES
+  TREATMENT_TYPE_NAMES,
+  TREATMENT_TYPE_COLORS,
+  TreatmentType,
+  REMINDER_STATUS_NAMES,
+  REMINDER_STATUS_COLORS,
+  Reminder
 } from '../../types';
 
 const { Title, Text, Paragraph } = Typography;
+const { Option } = Select;
+const { RangePicker } = DatePicker;
+
+interface TreatmentFormData {
+  doctorId: string;
+  treatmentType: TreatmentType;
+  toothPosition: string;
+  cost: number;
+  description?: string;
+  nextFollowUpDate?: Dayjs;
+  notes?: string;
+}
+
+type FollowUpStatus = 'overdue' | 'upcoming' | 'today' | 'completed';
+
+interface FollowUpRecord {
+  treatment: TreatmentRecord;
+  followUpDate: string;
+  diffDays: number;
+  status: FollowUpStatus;
+  reminder?: Reminder;
+}
 
 const PatientDetail = () => {
   const { id } = useParams<{ id: string }>();
@@ -47,28 +94,93 @@ const PatientDetail = () => {
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [selectedItem, setSelectedItem] = useState<TimelineItem | null>(null);
+  
+  const [treatmentModalVisible, setTreatmentModalVisible] = useState(false);
+  const [treatmentForm] = Form.useForm<TreatmentFormData>();
+  const [treatmentLoading, setTreatmentLoading] = useState(false);
+  const [treatmentTypes, setTreatmentTypes] = useState<{ value: string; label: string }[]>([]);
+  const [doctors, setDoctors] = useState<{ value: string; label: string; department?: string }[]>([]);
+
+  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [remindersLoading, setRemindersLoading] = useState(false);
 
   useEffect(() => {
     if (id) {
-      fetchTimeline();
+      fetchAllData();
+      fetchSelectOptions();
     }
   }, [id]);
 
-  const fetchTimeline = async () => {
+  const fetchSelectOptions = async () => {
+    try {
+      const [typesData, doctorsData] = await Promise.all([
+        getTreatmentTypes(),
+        getDoctorSelectList()
+      ]);
+      if (typesData) setTreatmentTypes(typesData);
+      if (doctorsData) setDoctors(doctorsData);
+    } catch (error) {
+      console.error('获取选项数据失败:', error);
+    }
+  };
+
+  const fetchAllData = async () => {
     if (!id) return;
     setLoading(true);
     try {
-      const data = await getPatientTimeline(id);
-      if (data) {
-        setPatient(data.patient);
-        setTimeline(data.timeline);
+      const [patientData, timelineData] = await Promise.all([
+        getPatientDetail(id),
+        getPatientTimeline(id)
+      ]);
+      if (patientData) {
+        setPatient(patientData);
+      } else if (timelineData?.patient) {
+        setPatient(timelineData.patient);
+      }
+      if (timelineData) {
+        setTimeline(timelineData.timeline);
       }
     } catch (error) {
-      console.error('获取患者时间线失败:', error);
+      console.error('获取患者详情失败:', error);
     } finally {
       setLoading(false);
     }
   };
+
+  const refreshTimeline = async () => {
+    if (!id) return;
+    try {
+      const [patientData, timelineData] = await Promise.all([
+        getPatientDetail(id),
+        getPatientTimeline(id)
+      ]);
+      if (patientData) setPatient(patientData);
+      if (timelineData) setTimeline(timelineData.timeline);
+    } catch (error) {
+      console.error('刷新时间线失败:', error);
+    }
+  };
+
+  const fetchReminders = async () => {
+    if (!id) return;
+    setRemindersLoading(true);
+    try {
+      const data = await getReminderList({ patientId: id, pageSize: 100 });
+      if (data) {
+        setReminders(data.list);
+      }
+    } catch (error) {
+      console.error('获取提醒列表失败:', error);
+    } finally {
+      setRemindersLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (id && patient) {
+      fetchReminders();
+    }
+  }, [id, timeline.length]);
 
   const handleTimelineClick = (item: TimelineItem) => {
     setSelectedItem(item);
@@ -82,6 +194,85 @@ const PatientDetail = () => {
   const getTimelineIcon = (type: string) => {
     return type === 'medical_record' ? <FileTextOutlined /> : <MedicineBoxOutlined />;
   };
+
+  const handleOpenTreatmentModal = () => {
+    treatmentForm.resetFields();
+    setTreatmentModalVisible(true);
+  };
+
+  const handleTreatmentOk = async () => {
+    try {
+      const values = await treatmentForm.validateFields();
+      setTreatmentLoading(true);
+      
+      const submitData: Partial<TreatmentRecord> = {
+        patientId: id!,
+        doctorId: values.doctorId,
+        treatmentType: values.treatmentType,
+        toothPosition: values.toothPosition,
+        cost: values.cost,
+        description: values.description,
+        nextFollowUpDate: values.nextFollowUpDate
+          ? values.nextFollowUpDate.format('YYYY-MM-DD')
+          : undefined,
+        notes: values.notes
+      };
+
+      await createTreatment(submitData);
+      message.success('治疗记录创建成功');
+      setTreatmentModalVisible(false);
+      treatmentForm.resetFields();
+      await refreshTimeline();
+    } catch (error) {
+      console.error('创建治疗记录失败:', error);
+    } finally {
+      setTreatmentLoading(false);
+    }
+  };
+
+  const handleSendReminder = async (reminderId: string) => {
+    try {
+      await sendReminder(reminderId);
+      message.success('提醒发送成功');
+      fetchReminders();
+    } catch (error) {
+      console.error('发送提醒失败:', error);
+    }
+  };
+
+  const followUpRecords: FollowUpRecord[] = useMemo(() => {
+    const treatments = timeline.filter(t => t.type === 'treatment').map(t => t.data as TreatmentRecord);
+    return treatments.filter(t => t.nextFollowUpDate).map(t => {
+      const followUpDate = dayjs(t.nextFollowUpDate);
+      const now = dayjs();
+      const diffDays = followUpDate.diff(now, 'day');
+      
+      let status: FollowUpStatus;
+      if (diffDays < 0) {
+        status = 'overdue';
+      } else if (diffDays === 0) {
+        status = 'today';
+      } else if (diffDays <= 7) {
+        status = 'upcoming';
+      } else {
+        status = 'completed';
+      }
+
+      const reminder = reminders.find(r => r.treatmentRecordId === t.id);
+
+      return {
+        treatment: t,
+        followUpDate: t.nextFollowUpDate!,
+        diffDays,
+        status,
+        reminder
+      };
+    });
+  }, [timeline, reminders]);
+
+  const overdueRecords = followUpRecords.filter(r => r.status === 'overdue');
+  const upcomingRecords = followUpRecords.filter(r => r.status === 'upcoming' || r.status === 'today');
+  const futureRecords = followUpRecords.filter(r => r.status === 'completed');
 
   const renderDetailModal = () => {
     if (!selectedItem) return null;
@@ -107,22 +298,22 @@ const PatientDetail = () => {
         >
           <Descriptions column={1} bordered size="small">
             <Descriptions.Item label="诊断">
-              <Paragraph>{record.diagnosis || '-'}</Paragraph>
+              <Paragraph style={{ margin: 0 }}>{record.diagnosis || '-'}</Paragraph>
             </Descriptions.Item>
-            <Descriptions.Item label="检查">
-              <Paragraph>{record.examination || '-'}</Paragraph>
+            <Descriptions.Item label="检查情况">
+              <Paragraph style={{ margin: 0 }}>{record.examination || '-'}</Paragraph>
             </Descriptions.Item>
-            <Descriptions.Item label="治疗方案">
-              <Paragraph>{record.treatmentPlan || '-'}</Paragraph>
+            <Descriptions.Item label="治疗计划">
+              <Paragraph style={{ margin: 0 }}>{record.treatmentPlan || '-'}</Paragraph>
             </Descriptions.Item>
             <Descriptions.Item label="备注">
-              <Paragraph>{record.notes || '-'}</Paragraph>
+              <Paragraph style={{ margin: 0 }}>{record.notes || '-'}</Paragraph>
             </Descriptions.Item>
             <Descriptions.Item label="医生">
               {record.doctor?.name || '-'}
             </Descriptions.Item>
             <Descriptions.Item label="创建时间">
-              {dayjs(record.createdAt).format('YYYY-MM-DD HH:mm')}
+              {dayjs(record.createdAt).format('YYYY-MM-DD HH:mm:ss')}
             </Descriptions.Item>
           </Descriptions>
         </Modal>
@@ -148,35 +339,149 @@ const PatientDetail = () => {
         >
           <Descriptions column={2} bordered size="small">
             <Descriptions.Item label="治疗类型">
-              {TREATMENT_TYPE_NAMES[record.treatmentType] || record.treatmentType}
+              <Tag color={TREATMENT_TYPE_COLORS[record.treatmentType]}>
+                {TREATMENT_TYPE_NAMES[record.treatmentType] || record.treatmentType}
+              </Tag>
             </Descriptions.Item>
             <Descriptions.Item label="牙位">
               {record.toothPosition || '-'}
             </Descriptions.Item>
             <Descriptions.Item label="费用">
-              ¥{record.cost?.toFixed(2) || '0.00'}
+              <Text style={{ color: '#fa8c16', fontWeight: 500 }}>¥{Number(record.cost).toFixed(2)}</Text>
             </Descriptions.Item>
-            <Descriptions.Item label="医生">
+            <Descriptions.Item label="主治医生">
               {record.doctor?.name || '-'}
             </Descriptions.Item>
             <Descriptions.Item label="复诊日期" span={2}>
-              {record.nextFollowUpDate
-                ? dayjs(record.nextFollowUpDate).format('YYYY-MM-DD')
-                : '-'}
+              <Space>
+                <CalendarOutlined />
+                <span>
+                  {record.nextFollowUpDate
+                    ? dayjs(record.nextFollowUpDate).format('YYYY年MM月DD日')
+                    : '-'}
+                </span>
+                {record.nextFollowUpDate && dayjs(record.nextFollowUpDate).isBefore(dayjs(), 'day') && (
+                  <Tag color="red">已逾期</Tag>
+                )}
+              </Space>
             </Descriptions.Item>
-            <Descriptions.Item label="描述" span={2}>
-              <Paragraph>{record.description || '-'}</Paragraph>
+            <Descriptions.Item label="治疗描述" span={2}>
+              <Paragraph style={{ margin: 0 }}>{record.description || '-'}</Paragraph>
             </Descriptions.Item>
             <Descriptions.Item label="备注" span={2}>
-              <Paragraph>{record.notes || '-'}</Paragraph>
+              <Paragraph style={{ margin: 0 }}>{record.notes || '-'}</Paragraph>
             </Descriptions.Item>
             <Descriptions.Item label="创建时间" span={2}>
-              {dayjs(record.createdAt).format('YYYY-MM-DD HH:mm')}
+              {dayjs(record.createdAt).format('YYYY-MM-DD HH:mm:ss')}
             </Descriptions.Item>
           </Descriptions>
         </Modal>
       );
     }
+  };
+
+  const FollowUpRecordItem = ({ record }: { record: FollowUpRecord }) => {
+    const statusConfig: Record<FollowUpStatus, { color: string; icon: React.ReactNode; text: string; tag: string }> = {
+      overdue: { color: 'red', icon: <ExclamationCircleOutlined />, text: '已逾期', tag: 'red' },
+      today: { color: '#fa8c16', icon: <ClockCircleOutlined />, text: '今日复诊', tag: 'orange' },
+      upcoming: { color: '#1890ff', icon: <BellOutlined />, text: '即将到期', tag: 'blue' },
+      completed: { color: '#52c41a', icon: <CheckCircleOutlined />, text: '后续安排', tag: 'green' }
+    };
+    const config = statusConfig[record.status];
+    const reminder = record.reminder;
+
+    return (
+      <List.Item
+        style={{
+          borderLeft: `4px solid ${config.color}`,
+          paddingLeft: 12,
+          marginBottom: 8,
+          background: '#fafafa',
+          borderRadius: 4
+        }}
+      >
+        <List.Item.Meta
+          avatar={<span style={{ color: config.color, fontSize: 24 }}>{config.icon}</span>}
+          title={
+            <Space>
+              <Tag color={config.tag}>{config.text}</Tag>
+              <Text strong>
+                {dayjs(record.followUpDate).format('YYYY年MM月DD日')}
+              </Text>
+              {record.diffDays < 0 && (
+                <Text type="danger">
+                  逾期 {Math.abs(record.diffDays)} 天
+                </Text>
+              )}
+              {record.diffDays > 0 && record.diffDays <= 7 && (
+                <Text type="warning">
+                  还有 {record.diffDays} 天
+                </Text>
+              )}
+              {record.diffDays === 0 && (
+                <Tag color="orange">今天</Tag>
+              )}
+            </Space>
+          }
+          description={
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              <Space>
+                <MedicineBoxOutlined />
+                <Text>
+                  {TREATMENT_TYPE_NAMES[record.treatment.treatmentType]}
+                </Text>
+                <Text type="secondary">·</Text>
+                <Text type="secondary">牙位: {record.treatment.toothPosition}</Text>
+                <Text type="secondary">·</Text>
+                <Text type="secondary">费用: ¥{Number(record.treatment.cost).toFixed(2)}</Text>
+              </Space>
+              {reminder && (
+                <Space>
+                  <BellOutlined style={{ color: '#8c8c8c' }} />
+                  <Text type="secondary">
+                    提醒状态: 
+                    <Tag 
+                      color={REMINDER_STATUS_COLORS[reminder.status]}
+                      style={{ marginLeft: 4 }}
+                    >
+                      {REMINDER_STATUS_NAMES[reminder.status]}
+                    </Tag>
+                    {reminder.sentDate && (
+                      <span style={{ marginLeft: 8 }}>
+                        发送时间: {dayjs(reminder.sentDate).format('MM-DD HH:mm')}
+                      </span>
+                    )}
+                  </Text>
+                  {reminder.status !== 'sent' && (
+                    <Button
+                      size="small"
+                      type="link"
+                      icon={<BellOutlined />}
+                      onClick={() => handleSendReminder(reminder.id)}
+                    >
+                      发送提醒
+                    </Button>
+                  )}
+                </Space>
+              )}
+              <Button
+                type="link"
+                size="small"
+                style={{ padding: 0 }}
+                onClick={() => {
+                  const item = timeline.find(t => t.id === record.treatment.id);
+                  if (item) {
+                    handleTimelineClick(item);
+                  }
+                }}
+              >
+                查看治疗详情
+              </Button>
+            </Space>
+          }
+        />
+      </List.Item>
+    );
   };
 
   if (loading) {
@@ -217,17 +522,15 @@ const PatientDetail = () => {
                 <Col>
                   <Space>
                     <Button
-                      icon={<EditOutlined />}
-                      onClick={() => {
-                        // 可以跳转到编辑页面或打开编辑弹窗
-                      }}
+                      icon={<ReloadOutlined />}
+                      onClick={fetchAllData}
                     >
-                      编辑
+                      刷新
                     </Button>
                     <Button
                       type="primary"
-                      icon={<MedicineBoxOutlined />}
-                      onClick={() => navigate('/treatments', { state: { patientId: id } })}
+                      icon={<PlusOutlined />}
+                      onClick={handleOpenTreatmentModal}
                     >
                       新增治疗
                     </Button>
@@ -276,6 +579,64 @@ const PatientDetail = () => {
           </Card>
 
           <Card
+            style={{ marginBottom: 16 }}
+            title={
+              <Space>
+                <BellOutlined style={{ color: '#fa8c16' }} />
+                <span>复诊跟进</span>
+                <Tag color="red">{overdueRecords.length} 逾期</Tag>
+                <Tag color="orange">{upcomingRecords.length} 即将到期</Tag>
+                <Tag color="green">{futureRecords.length} 后续安排</Tag>
+              </Space>
+            }
+          >
+            {followUpRecords.length === 0 ? (
+              <Empty description="暂无复诊安排" />
+            ) : (
+              <Tabs
+                items={[
+                  {
+                    key: 'overdue',
+                    label: `已逾期 (${overdueRecords.length})`,
+                    children: overdueRecords.length === 0 ? (
+                      <Empty description="暂无逾期记录" />
+                    ) : (
+                      <List
+                        dataSource={overdueRecords}
+                        renderItem={(item) => <FollowUpRecordItem record={item} />}
+                      />
+                    )
+                  },
+                  {
+                    key: 'upcoming',
+                    label: `即将到期 (${upcomingRecords.length})`,
+                    children: upcomingRecords.length === 0 ? (
+                      <Empty description="暂无即将到期的复诊" />
+                    ) : (
+                      <List
+                        dataSource={upcomingRecords}
+                        renderItem={(item) => <FollowUpRecordItem record={item} />}
+                      />
+                    )
+                  },
+                  {
+                    key: 'future',
+                    label: `后续安排 (${futureRecords.length})`,
+                    children: futureRecords.length === 0 ? (
+                      <Empty description="暂无后续安排" />
+                    ) : (
+                      <List
+                        dataSource={futureRecords}
+                        renderItem={(item) => <FollowUpRecordItem record={item} />}
+                      />
+                    )
+                  }
+                ]}
+              />
+            )}
+          </Card>
+
+          <Card
             title={
               <Space>
                 <FileTextOutlined />
@@ -286,7 +647,9 @@ const PatientDetail = () => {
             }
             extra={
               <Space>
-                <Text type="secondary">点击查看详情</Text>
+                <Tooltip title="点击卡片查看详情">
+                  <InfoCircleOutlined style={{ color: '#8c8c8c' }} />
+                </Tooltip>
               </Space>
             }
           >
@@ -309,31 +672,46 @@ const PatientDetail = () => {
                       style={{
                         cursor: 'pointer',
                         marginBottom: 8,
-                        borderLeft: `3px solid ${item.type === 'medical_record' ? '#1890ff' : '#52c41a'}`
+                        borderLeft: `3px solid ${item.type === 'medical_record' ? '#1890ff' : '#52c41a'}`,
+                        transition: 'all 0.2s'
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.15)';
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.boxShadow = 'none';
                       }}
                     >
                       <Space direction="vertical" size={0} style={{ width: '100%' }}>
-                        <Space>
+                        <Space wrap>
                           <Tag color={item.type === 'medical_record' ? 'blue' : 'green'}>
                             {item.type === 'medical_record' ? '病历记录' : '治疗记录'}
                           </Tag>
                           <Text strong>{item.title}</Text>
                         </Space>
                         {item.doctor && (
-                          <Text type="secondary" style={{ fontSize: 12 }}>
+                          <Text type="secondary" style={{ fontSize: 12, marginTop: 4 }}>
                             医生: {item.doctor}
                           </Text>
                         )}
                         {item.type === 'treatment' && (
                           <div style={{ marginTop: 4 }}>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
-                              费用: ¥{(item.data as TreatmentRecord).cost?.toFixed(2) || '0.00'}
-                              {(item.data as TreatmentRecord).toothPosition && (
-                                <span style={{ marginLeft: 16 }}>
-                                  牙位: {(item.data as TreatmentRecord).toothPosition}
-                                </span>
+                            <Space wrap size="large">
+                              <Text type="secondary" style={{ fontSize: 12 }}>
+                                <MedicineBoxOutlined /> {TREATMENT_TYPE_NAMES[(item.data as TreatmentRecord).treatmentType]}
+                              </Text>
+                              <Text type="secondary" style={{ fontSize: 12 }}>
+                                牙位: {(item.data as TreatmentRecord).toothPosition}
+                              </Text>
+                              <Text style={{ color: '#fa8c16', fontWeight: 500, fontSize: 12 }}>
+                                费用: ¥{Number((item.data as TreatmentRecord).cost).toFixed(2)}
+                              </Text>
+                              {(item.data as TreatmentRecord).nextFollowUpDate && (
+                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                  <CalendarOutlined /> 复诊: {dayjs((item.data as TreatmentRecord).nextFollowUpDate!).format('MM-DD')}
+                                </Text>
                               )}
-                            </Text>
+                            </Space>
                           </div>
                         )}
                       </Space>
@@ -349,6 +727,118 @@ const PatientDetail = () => {
       )}
 
       {renderDetailModal()}
+
+      <Modal
+        title={
+          <Space>
+            <MedicineBoxOutlined style={{ color: '#52c41a' }} />
+            <span>新增治疗记录</span>
+            <Tag color="blue">{patient?.name}</Tag>
+          </Space>
+        }
+        open={treatmentModalVisible}
+        onOk={handleTreatmentOk}
+        onCancel={() => setTreatmentModalVisible(false)}
+        confirmLoading={treatmentLoading}
+        width={700}
+        destroyOnClose
+        okText="确定"
+        cancelText="取消"
+      >
+        <Form
+          form={treatmentForm}
+          layout="vertical"
+        >
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="doctorId"
+                label="主治医生"
+                rules={[{ required: true, message: '请选择医生' }]}
+              >
+                <Select
+                  placeholder="请选择主治医生"
+                  showSearch
+                  optionFilterProp="children"
+                >
+                  {doctors.map((doctor) => (
+                    <Option key={doctor.value} value={doctor.value}>
+                      {doctor.label}
+                      {doctor.department && ` (${doctor.department})`}
+                    </Option>
+                  ))}
+                </Select>
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="treatmentType"
+                label="治疗项目"
+                rules={[{ required: true, message: '请选择治疗项目' }]}
+              >
+                <Select placeholder="请选择治疗项目">
+                  {treatmentTypes.map((type) => (
+                    <Option key={type.value} value={type.value}>
+                      {type.label}
+                    </Option>
+                  ))}
+                </Select>
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="toothPosition"
+                label="牙位"
+                rules={[{ required: true, message: '请输入牙位' }]}
+              >
+                <Input placeholder="例如: 11, 26, 左上6" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="cost"
+                label="费用 (元)"
+                rules={[
+                  { required: true, message: '请输入费用' },
+                  { type: 'number', min: 0, message: '费用不能为负数' }
+                ]}
+              >
+                <InputNumber
+                  style={{ width: '100%' }}
+                  min={0}
+                  precision={2}
+                  placeholder="请输入费用"
+                  prefix="¥"
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item
+            name="nextFollowUpDate"
+            label={
+              <Space>
+                <CalendarOutlined />
+                <span>复诊日期</span>
+                <Text type="secondary">(选填，将在日期前3天自动发送提醒)</Text>
+              </Space>
+            }
+          >
+            <DatePicker
+              style={{ width: '100%' }}
+              placeholder="请选择复诊日期"
+              minDate={dayjs()}
+            />
+          </Form.Item>
+          <Form.Item name="description" label="治疗描述">
+            <Input.TextArea rows={2} placeholder="请输入治疗描述（选填）" />
+          </Form.Item>
+          <Form.Item name="notes" label="备注">
+            <Input.TextArea rows={2} placeholder="请输入备注信息（选填）" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 };

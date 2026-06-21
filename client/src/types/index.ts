@@ -214,3 +214,32 @@ export const REMINDER_STATUS_COLORS: Record<ReminderStatus, string> = {
   sent: '#52c41a',
   failed: '#f5222d'
 };
+
+export interface DoctorFollowUpStat {
+  doctorId: string;
+  doctorName: string;
+  department?: string;
+  totalFollowUps: number;
+  pendingCount: number;
+  pendingPatients: number;
+  upcomingCount: number;
+  overdueCount: number;
+  overduePatients: number;
+  completedCount: number;
+  completedPatients: number;
+  uniquePatients: number;
+  completedRate: string;
+}
+
+export interface FollowUpStatsResponse {
+  month: string;
+  stats: DoctorFollowUpStat[];
+  summary: {
+    totalFollowUps: number;
+    totalPending: number;
+    totalUpcoming: number;
+    totalOverdue: number;
+    totalCompleted: number;
+    totalUniquePatients: number;
+  };
+}

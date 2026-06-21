@@ -13,6 +13,7 @@ import {
   Empty,
   Space,
   Tag,
+  Tooltip
 } from 'antd';
 import {
   DownloadOutlined,
@@ -21,6 +22,10 @@ import {
   FileTextOutlined,
   DollarOutlined,
   TeamOutlined,
+  BellOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  ExclamationCircleOutlined
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -30,10 +35,11 @@ import {
   getDoctorStats,
   getTreatmentStats,
   getOverviewStats,
+  getFollowUpStats,
   exportMonthlyReport,
 } from '../../services/statistics';
 import { useAuthStore } from '../../store/authStore';
-import { DoctorStat, TreatmentTypeStat, OverviewStats } from '../../types';
+import { DoctorStat, TreatmentTypeStat, OverviewStats, DoctorFollowUpStat } from '../../types';
 
 const { MonthPicker } = DatePicker;
 const { TabPane } = Tabs;
@@ -47,6 +53,8 @@ const StatisticsPage: React.FC = () => {
   const [treatmentStats, setTreatmentStats] = useState<TreatmentTypeStat[]>([]);
   const [overviewStats, setOverviewStats] = useState<OverviewStats | null>(null);
   const [activeTab, setActiveTab] = useState('doctors');
+  const [followUpStats, setFollowUpStats] = useState<DoctorFollowUpStat[]>([]);
+  const [followUpSummary, setFollowUpSummary] = useState<any>(null);
 
   const isAdmin = user?.role === 'admin';
 
@@ -57,14 +65,17 @@ const StatisticsPage: React.FC = () => {
   const fetchAllData = async (month: string) => {
     setLoading(true);
     try {
-      const [overviewRes, doctorRes, treatmentRes] = await Promise.all([
+      const [overviewRes, doctorRes, treatmentRes, followUpRes] = await Promise.all([
         getOverviewStats(month),
         getDoctorStats(month),
         getTreatmentStats(month),
+        getFollowUpStats(month)
       ]);
       setOverviewStats(overviewRes);
       setDoctorStats(doctorRes.doctors);
       setTreatmentStats(treatmentRes.treatmentTypes);
+      setFollowUpStats(followUpRes.stats);
+      setFollowUpSummary(followUpRes.summary);
     } catch (error) {
       console.error('获取统计数据失败:', error);
     } finally {
@@ -230,6 +241,108 @@ const StatisticsPage: React.FC = () => {
     },
   ];
 
+  const followUpColumns: ColumnsType<DoctorFollowUpStat> = [
+    {
+      title: '医生姓名',
+      dataIndex: 'doctorName',
+      key: 'doctorName',
+      width: 120,
+      fixed: 'left',
+      render: (text, record) => (
+        <Space>
+          <UserOutlined />
+          <span className="font-semibold">{text}</span>
+          {record.department && <Tag color="blue">{record.department}</Tag>}
+        </Space>
+      ),
+    },
+    {
+      title: '复诊安排总数',
+      dataIndex: 'totalFollowUps',
+      key: 'totalFollowUps',
+      width: 110,
+      sorter: (a, b) => a.totalFollowUps - b.totalFollowUps,
+      render: (count: number) => <Tag color="geekblue">{count} 次</Tag>,
+    },
+    {
+      title: '涉及患者数',
+      dataIndex: 'uniquePatients',
+      key: 'uniquePatients',
+      width: 100,
+      sorter: (a, b) => a.uniquePatients - b.uniquePatients,
+      render: (count: number) => (
+        <Space>
+          <TeamOutlined />
+          <span>{count} 人</span>
+        </Space>
+      ),
+    },
+    {
+      title: '待复诊人数',
+      dataIndex: 'pendingPatients',
+      key: 'pendingPatients',
+      width: 110,
+      sorter: (a, b) => a.pendingPatients - b.pendingPatients,
+      render: (count: number, record) => (
+        <Tooltip title={`待复诊记录数: ${record.pendingCount}，7天内到期: ${record.upcomingCount}`}>
+          <Space>
+            <ClockCircleOutlined style={{ color: '#1890ff' }} />
+            <span style={{ color: '#1890ff', fontWeight: 500 }}>{count} 人</span>
+            {record.upcomingCount > 0 && <Tag color="orange">7天内{record.upcomingCount}次</Tag>}
+          </Space>
+        </Tooltip>
+      ),
+    },
+    {
+      title: '逾期未复诊',
+      dataIndex: 'overduePatients',
+      key: 'overduePatients',
+      width: 120,
+      sorter: (a, b) => a.overduePatients - b.overduePatients,
+      render: (count: number, record) => (
+        <Tooltip title={`逾期记录数: ${record.overdueCount}`}>
+          <Space>
+            <ExclamationCircleOutlined style={{ color: '#f5222d' }} />
+            <span style={{ color: '#f5222d', fontWeight: 500 }}>{count} 人</span>
+            <Tag color="red">{record.overdueCount} 次</Tag>
+          </Space>
+        </Tooltip>
+      ),
+    },
+    {
+      title: '已完成复诊',
+      dataIndex: 'completedPatients',
+      key: 'completedPatients',
+      width: 120,
+      sorter: (a, b) => a.completedPatients - b.completedPatients,
+      render: (count: number, record) => (
+        <Tooltip title={`复诊记录数: ${record.completedCount}`}>
+          <Space>
+            <CheckCircleOutlined style={{ color: '#52c41a' }} />
+            <span style={{ color: '#52c41a', fontWeight: 500 }}>{count} 人</span>
+            <Tag color="green">{record.completedCount} 次</Tag>
+          </Space>
+        </Tooltip>
+      ),
+    },
+    {
+      title: '复诊完成率',
+      dataIndex: 'completedRate',
+      key: 'completedRate',
+      width: 110,
+      sorter: (a, b) => parseFloat(a.completedRate) - parseFloat(b.completedRate),
+      render: (rate: string) => {
+        const num = parseFloat(rate);
+        let color = 'default';
+        if (num >= 80) color = 'green';
+        else if (num >= 60) color = 'blue';
+        else if (num >= 40) color = 'orange';
+        else color = 'red';
+        return <Tag color={color as any} style={{ fontSize: 14, padding: '2px 12px' }}>{rate}</Tag>;
+      },
+    },
+  ];
+
   return (
     <div className="p-6">
       <div className="mb-6 flex justify-between items-center">
@@ -290,6 +403,55 @@ const StatisticsPage: React.FC = () => {
                 prefix={<DollarOutlined className="text-orange-500" />}
                 valueStyle={{ color: '#fa8c16' }}
                 suffix="元"
+              />
+            </Card>
+          </Col>
+        </Row>
+      )}
+
+      {followUpSummary && activeTab === 'follow-up' && (
+        <Row gutter={[16, 16]} className="mb-6">
+          <Col xs={12} sm={12} md={6}>
+            <Card>
+              <Statistic
+                title="本月复诊安排总数"
+                value={followUpSummary.totalFollowUps}
+                prefix={<BellOutlined className="text-geekblue" />}
+                valueStyle={{ color: '#2f54eb' }}
+                suffix="次"
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={12} md={6}>
+            <Card>
+              <Statistic
+                title="待复诊人数"
+                value={followUpSummary.totalPending}
+                prefix={<ClockCircleOutlined className="text-blue" />}
+                valueStyle={{ color: '#1890ff' }}
+                suffix="人"
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={12} md={6}>
+            <Card>
+              <Statistic
+                title="逾期未复诊"
+                value={followUpSummary.totalOverdue}
+                prefix={<ExclamationCircleOutlined className="text-red" />}
+                valueStyle={{ color: '#f5222d' }}
+                suffix="人"
+              />
+            </Card>
+          </Col>
+          <Col xs={12} sm={12} md={6}>
+            <Card>
+              <Statistic
+                title="已完成复诊"
+                value={followUpSummary.totalCompleted}
+                prefix={<CheckCircleOutlined className="text-green" />}
+                valueStyle={{ color: '#52c41a' }}
+                suffix="次"
               />
             </Card>
           </Col>
@@ -386,6 +548,70 @@ const StatisticsPage: React.FC = () => {
                           </span>
                         </Table.Summary.Cell>
                         <Table.Summary.Cell index={4} colSpan={2}></Table.Summary.Cell>
+                      </Table.Summary.Row>
+                    </Table.Summary>
+                  );
+                }}
+              />
+            </Spin>
+          </TabPane>
+
+          <TabPane tab={
+            <Space>
+              <BellOutlined />
+              <span>复诊跟进</span>
+            </Space>
+          } key="follow-up">
+            <Spin spinning={loading}>
+              <Table<DoctorFollowUpStat>
+                columns={followUpColumns}
+                dataSource={followUpStats}
+                rowKey="doctorId"
+                scroll={{ x: 900 }}
+                pagination={{
+                  pageSize: 10,
+                  showSizeChanger: true,
+                  showQuickJumper: true,
+                  showTotal: (total) => `共 ${total} 条记录`,
+                }}
+                locale={{
+                  emptyText: loading ? undefined : <Empty description="暂无复诊跟进数据" />,
+                }}
+                summary={(pageData) => {
+                  let totalFollowUps = 0;
+                  let totalPending = 0;
+                  let totalOverdue = 0;
+                  let totalCompleted = 0;
+                  pageData.forEach((data) => {
+                    totalFollowUps += data.totalFollowUps;
+                    totalPending += data.pendingPatients;
+                    totalOverdue += data.overduePatients;
+                    totalCompleted += data.completedPatients;
+                  });
+                  return (
+                    <Table.Summary fixed>
+                      <Table.Summary.Row>
+                        <Table.Summary.Cell index={0}>本页合计</Table.Summary.Cell>
+                        <Table.Summary.Cell index={1}>
+                          <span className="font-bold text-geekblue">{totalFollowUps} 次</span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={2}>—</Table.Summary.Cell>
+                        <Table.Summary.Cell index={3}>
+                          <span className="font-bold" style={{ color: '#1890ff' }}>
+                            {totalPending} 人
+                          </span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={4}>
+                          <span className="font-bold" style={{ color: '#f5222d' }}>
+                            {totalOverdue} 人
+                          </span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={5}>
+                          <span className="font-bold" style={{ color: '#52c41a' }}>
+                            {totalCompleted} 人
+                          </span>
+                        </Table.Summary.Cell>
+                        <Table.Summary.Cell index={6}>—</Table.Summary.Cell>
                       </Table.Summary.Row>
                     </Table.Summary>
                   );

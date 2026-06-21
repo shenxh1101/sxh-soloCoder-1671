@@ -1,6 +1,6 @@
 import { get } from './api';
 import { download } from './api';
-import { OverviewStats, DoctorStat, TreatmentTypeStat, TrendData } from '../types';
+import { OverviewStats, DoctorStat, TreatmentTypeStat, TrendData, DoctorFollowUpStat, FollowUpStatsResponse } from '../types';
 
 export const getOverviewStats = (month?: string) => {
   return get<OverviewStats>('/statistics/overview', { month });
@@ -21,6 +21,10 @@ export const getTreatmentStats = (month?: string) => {
 
 export const getTrendData = (months?: number) => {
   return get<TrendData[]>('/statistics/trend', { months });
+};
+
+export const getFollowUpStats = (month?: string) => {
+  return get<FollowUpStatsResponse>('/statistics/follow-up-stats', { month });
 };
 
 export const exportMonthlyReport = (month?: string) => {

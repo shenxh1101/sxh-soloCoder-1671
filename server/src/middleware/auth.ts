@@ -68,6 +68,6 @@ export const generateToken = (doctor: Doctor): string => {
       name: doctor.name
     },
     config.jwtSecret as string,
-    { expiresIn: config.jwtExpiresIn as string }
+    { expiresIn: '24h' as any }
   );
 };
